@@ -24,8 +24,8 @@ import (
 var uploadSemaphore = make(chan struct{}, 2)
 
 const (
-	maxUploadSize   = 200 << 20 // 200 MB max file size
-	maxUploadSizeMB = 200
+	maxUploadSize   = 1024 << 20 // 1 GB max file size
+	maxUploadSizeMB = 1024
 )
 
 // UploadHandler handles file uploads for processing
