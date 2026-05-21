@@ -44,6 +44,22 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 		html += "<div align='center'>{{.Summary}}</div>"
 	}
 	html += `
+<style>
+.section-body { overflow: auto; }
+.section-body.collapsed { display: none; }
+.collapse-icon { float: right; font-size: 0.85em; color: #999; transition: transform 0.2s; margin-top: 3px; }
+.collapse-icon.collapsed { transform: rotate(-90deg); }
+.section-header { cursor: pointer; user-select: none; }
+.section-header:hover { background: rgba(0,0,0,0.03); border-radius: 4px; }
+</style>
+<script>
+function toggleSection(id) {
+	var body = document.getElementById(id);
+	var icon = document.getElementById('icon-' + id);
+	body.classList.toggle('collapsed');
+	if (icon) icon.classList.toggle('collapsed');
+}
+</script>
 <!-- Quick Stats Bar -->
 <div style='display: flex; gap: 20px; margin: 15px 5px; flex-wrap: wrap;'>
 	<div style='background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%); padding: 15px 25px; border-radius: 12px; flex: 1; min-width: 180px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);'>
@@ -79,11 +95,12 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 <!-- Security & Warnings Section -->
 {{if or (hasData .Data "exception") (hasData .Data "driver") (hasData .Data "failed")}}
 <div style='clear: both; height: 30px;'></div>
-<h3 style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;'>
+<h3 class='section-header' style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;' onclick='toggleSection("section-security")'>
 	<i class='fa fa-shield' style='color: #c62828;'></i> Security & Warnings
+	<i class='fa fa-chevron-down collapse-icon' id='icon-section-security'></i>
 </h3>
 {{end}}
-
+<div id='section-security' class='section-body'>
 {{if hasData .Data "exception"}}
 	<table style='float: left; margin: 10px 10px;'>
 		<caption><button class='btn'
@@ -137,14 +154,16 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 	</table>
 {{end}}
 
+</div><!-- end section-security -->
 <!-- Connections & Clients Section -->
 {{if or (hasData .Data "ip") (hasData .Data "duration")}}
 <div style='clear: both; height: 30px;'></div>
-<h3 style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;'>
+<h3 class='section-header' style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;' onclick='toggleSection("section-connections")'>
 	<i class='fa fa-plug' style='color: #1565c0;'></i> Connections & Clients
+	<i class='fa fa-chevron-down collapse-icon' id='icon-section-connections'></i>
 </h3>
 {{end}}
-
+<div id='section-connections' class='section-body'>
 {{if hasData .Data "ip"}}
 	<table style='float: left; margin: 10px 10px;'>
 		<caption><button class='btn'
@@ -176,17 +195,19 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 	</table>
 {{end}}
 
+</div><!-- end section-connections -->
 <!-- Performance Section -->
 {{if or (hasData .Data "op") (hasData .Data "ns") (hasData .Data "appname")}}
 <div style='clear: both; height: 30px;'></div>
-<h3 style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;'>
+<h3 class='section-header' style='margin: 10px 10px 10px 10px; color: #555; border-bottom: 2px solid #ddd; padding-bottom: 8px;' onclick='toggleSection("section-performance")'>
 	<i class='fa fa-tachometer' style='color: #ef6c00;'></i> Performance
 	<button class='btn' style='margin-left: 10px;' onClick="javascript:loadData('/hatchets/{{.Hatchet}}/stats/slowops'); return false;" title='View detailed slow query patterns'>
 		<i class='fa fa-list'></i> View Stats
 	</button>
+	<i class='fa fa-chevron-down collapse-icon' id='icon-section-performance'></i>
 </h3>
 {{end}}
-
+<div id='section-performance' class='section-body'>
 {{if hasData .Data "op"}}
 	<table style='float: left; margin: 10px 10px;'>
 		<caption><button class='btn'
@@ -237,11 +258,14 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 
 {{if hasData .Data "ns-index"}}
 	<div style='clear: left; margin: 10px 10px;'>
-		<div style='margin-bottom: 6px;'>
+		<div style='margin-bottom: 6px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;'>
 			<i class='fa fa-list'></i> <b>Namespace &amp; Index Usage</b>
 			<input id='ns-index-filter' type='text' placeholder='Filter by namespace...'
-				style='margin-left: 12px; padding: 3px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9em; width: 220px;'
+				style='padding: 3px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9em; width: 220px;'
 				oninput='filterNsIndexTable(this.value)' />
+			<button class='download-btn' onclick='downloadNsIndexTable(); return false;' title='Download filtered table as CSV'>
+				<i class='fa fa-download'></i> Download CSV
+			</button>
 		</div>
 		<table id='ns-index-table' style='float: left;'>
 			<tr><th></th><th>Namespace</th><th>Index</th><th>Count</th><th>Max (ms)</th></tr>
@@ -263,8 +287,40 @@ func GetAuditTablesTemplate(download string) (*template.Template, error) {
 			row.style.display = ns.indexOf(kw) >= 0 ? '' : 'none';
 		});
 	}
+	function csvEscape(s) {
+		s = s.trim();
+		if (s.indexOf(',') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0) {
+			return '"' + s.replace(/"/g, '""') + '"';
+		}
+		return s;
+	}
+	function downloadNsIndexTable() {
+		var filter = document.getElementById('ns-index-filter').value;
+		var rows = document.querySelectorAll('#ns-index-table tr[data-ns]');
+		var seq = 1;
+		var lines = ['#,Namespace,Index,Count,Max (ms)'];
+		rows.forEach(function(row) {
+			if (row.style.display === 'none') return;
+			var cells = row.querySelectorAll('td');
+			lines.push(
+				(seq++) + ',' +
+				csvEscape(cells[1].textContent) + ',' +
+				csvEscape(cells[2].textContent) + ',' +
+				csvEscape(cells[3].textContent) + ',' +
+				csvEscape(cells[4].textContent)
+			);
+		});
+		var csv = lines.join('\n');
+		var blob = new Blob(['\uFEFF' + csv], {type: 'text/csv;charset=utf-8'});
+		var a = document.createElement('a');
+		a.href = URL.createObjectURL(blob);
+		a.download = '{{.Hatchet}}_ns_index' + (filter ? '_' + filter.replace(/[^a-zA-Z0-9._-]/g,'_') : '') + '.csv';
+		a.click();
+		URL.revokeObjectURL(a.href);
+	}
 	</script>
 {{end}}
+</div><!-- end section-performance -->
 	<div style='clear: left;' align='center'><hr/><p/>{{.Version}}</div>
 `
 	if download == "" {
