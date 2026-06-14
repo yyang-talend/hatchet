@@ -102,13 +102,13 @@ func (ptr *SQLite3DB) GetAuditData() (map[string][]NameValues, error) {
 	}
 
 	category = "ip"
-	query = fmt.Sprintf(`SELECT a.name ip, MAX(a.value) count, MAX(b.value) reslen, MAX(COALESCE(c.value, 0)) ended
+	query = fmt.Sprintf(`SELECT a.name ip, MAX(a.value) count, COALESCE(MAX(b.value), 0) reslen, MAX(COALESCE(c.value, 0)) ended
 		FROM %v_audit a
-		JOIN %v_audit b ON a.name = b.name AND b.type = 'reslen-ip'
+		LEFT JOIN %v_audit b ON a.name = b.name AND b.type = 'reslen-ip'
 		LEFT JOIN %v_audit c ON a.name = c.name AND c.type = 'ended-ip'
 		WHERE a.type == '%v'
 		GROUP BY a.name
-		ORDER BY reslen DESC;`,
+		ORDER BY count DESC;`,
 		ptr.hatchetName, ptr.hatchetName, ptr.hatchetName, category)
 	if ptr.verbose {
 		log.Println(query)
@@ -201,6 +201,32 @@ func (ptr *SQLite3DB) GetAuditData() (map[string][]NameValues, error) {
 		data[category] = append(data[category], doc)
 	}
 	if rows != nil {
+		rows.Close()
+	}
+
+	category = "ns-index"
+	query = fmt.Sprintf(`SELECT ns, _index, SUM(count) count, MAX(max_ms) max_ms
+		FROM %v_ops
+		WHERE ns != '' AND _index != ''
+		GROUP BY ns, _index
+		ORDER BY ns, count DESC;`, ptr.hatchetName)
+	if ptr.verbose {
+		log.Println(query)
+	}
+	rows, err = db.Query(query)
+	if err == nil {
+		for rows.Next() {
+			var doc NameValues
+			var index string
+			var count, maxMs int
+			if err = rows.Scan(&doc.Name, &index, &count, &maxMs); err != nil {
+				break
+			}
+			doc.Values = append(doc.Values, index)
+			doc.Values = append(doc.Values, count)
+			doc.Values = append(doc.Values, maxMs)
+			data[category] = append(data[category], doc)
+		}
 		rows.Close()
 	}
 

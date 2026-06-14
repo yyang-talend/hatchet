@@ -12,7 +12,44 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+// dbConnCache caches the shared *sql.DB per database file to prevent lock contention
+var (
+	dbConnCache   = map[string]*sql.DB{}
+	dbConnCacheMu sync.Mutex
+)
+
+// getSharedDB returns (and lazily creates) a single shared *sql.DB for the given file.
+func getSharedDB(dbfile string, cacheSize int) (*sql.DB, error) {
+	dbConnCacheMu.Lock()
+	defer dbConnCacheMu.Unlock()
+	if db, ok := dbConnCache[dbfile]; ok {
+		return db, nil
+	}
+	db, err := sql.Open("sqlite", dbfile)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite supports one writer at a time; limit connections to avoid lock errors
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA journal_mode=WAL;"); err != nil {
+		log.Println("warning: failed to enable WAL mode:", err)
+	}
+	if _, err = db.Exec("PRAGMA busy_timeout = 60000;"); err != nil {
+		log.Println("warning: failed to set busy_timeout:", err)
+	}
+	if cacheSize > 0 && cacheSize != 2000 {
+		pragma := fmt.Sprintf("PRAGMA cache_size = %d;", cacheSize)
+		if _, err = db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	dbConnCache[dbfile] = db
+	return db, nil
+}
 
 type SQLite3DB struct {
 	clientStmt  *sql.Stmt // {hatchet}_clients
@@ -30,26 +67,8 @@ func NewSQLite3DB(dbfile string, hatchetName string, cacheSize int) (*SQLite3DB,
 	sqlite := &SQLite3DB{dbfile: dbfile, hatchetName: hatchetName}
 	dirname := filepath.Dir(dbfile)
 	os.Mkdir(dirname, 0755)
-	if sqlite.db, err = sql.Open("sqlite", dbfile); err != nil {
+	if sqlite.db, err = getSharedDB(dbfile, cacheSize); err != nil {
 		return nil, err
-	}
-
-	// Enable WAL mode for better concurrent access (allows readers during writes)
-	if _, err = sqlite.db.Exec("PRAGMA journal_mode=WAL;"); err != nil {
-		log.Println("warning: failed to enable WAL mode:", err)
-	}
-
-	// Set busy timeout to 30 seconds - SQLite will retry instead of returning SQLITE_BUSY
-	if _, err = sqlite.db.Exec("PRAGMA busy_timeout = 30000;"); err != nil {
-		log.Println("warning: failed to set busy_timeout:", err)
-	}
-
-	if cacheSize > 0 && cacheSize != 2000 {
-		pragma := fmt.Sprintf("PRAGMA cache_size = %d;", cacheSize)
-		if _, err = sqlite.db.Exec(pragma); err != nil {
-			sqlite.db.Close()
-			return nil, err
-		}
 	}
 	// Run schema migrations
 	if err = sqlite.migrate(); err != nil {
@@ -148,18 +167,21 @@ func (ptr *SQLite3DB) Close() error {
 		if err = ptr.pstmt.Close(); err != nil {
 			return err
 		}
+		ptr.pstmt = nil
 	}
 	if ptr.clientStmt != nil {
 		if err = ptr.clientStmt.Close(); err != nil {
 			return err
 		}
+		ptr.clientStmt = nil
 	}
 	if ptr.driverStmt != nil {
 		if err = ptr.driverStmt.Close(); err != nil {
 			return err
 		}
+		ptr.driverStmt = nil
 	}
-	defer ptr.db.Close()
+	// Do NOT close ptr.db — it is a shared connection managed by dbConnCache.
 	return err
 }
 
